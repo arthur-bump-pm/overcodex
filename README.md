@@ -213,7 +213,7 @@ A plain `git push` updates git installs only — **PyPI users get changes only v
 
 | Version | Date | Status | Highlights |
 |---|---|---|---|
-| **0.3.3** | 2026-12-09 | 🚧 in progress | `codex-swap rename primary <label>`: a display name for the primary account, accepted wherever `primary` is; `list --json` adds `label`; `overcodex doctor` shows it. No hook changes (no re-trust) |
+| **0.3.3** | 2026-12-09 | ✅ released | `codex-swap rename primary <label>`: a display name for the primary account, accepted wherever `primary` is; `list --json` adds `label`; `overcodex doctor` shows it. No hook changes (no re-trust) |
 | 0.3.2 | 2026-10-28 | ✅ released | The four bundled roles move to the current models (scout `gpt-6-luna`, worker `gpt-6.1-terra`, reviewer and judge `gpt-6.1-sol`; efforts unchanged), and the effort and default-model notes match Codex 0.162's catalog |
 | 0.3.1 | 2026-10-09 | ✅ released | Same as 0.3.0, with the CI Python fix that let it reach PyPI |
 | 0.3.0 | 2026-10-09 | GitHub release only (CI blocked the PyPI publish) | Handoff flow ported to Codex 0.158 skills (`$handoff`, `$handoff-status`, `$handoff-cancel`, `$handoff-claude`, `$ultracode`); `codex-swap path handoff`; hook-trust guidance + `overcodex doctor`; config.toml edits validated and Codex-written tables preserved (no more data loss on uninstall/upgrade; user hooks, role overrides, file modes, CRLF and damaged markers handled safely); hooks block refreshes on upgrade; `additionalContextLimit` + `matcher = "startup"` for SessionStart; `codex()` wrapper no longer exports `CODEX_HOME`; release gate + CI; `sync.sh --dry-run` no longer writes |
