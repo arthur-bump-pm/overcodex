@@ -16,6 +16,10 @@
 #   ~/.codex-accounts/<name>/   one directory per additional account
 #   ~/.codex-accounts/.active   one line: the active account name (or absent /
 #                                "primary" for the default)
+#   ~/.codex-accounts/.primary-name  optional: a display name for the primary
+#                                account (e.g. "team-main"). Accepted as input
+#                                wherever "primary" is; the marker, the folders and
+#                                list --json's .name still say "primary".
 #
 # Per account, "add" symlinks the SHARED config in from the primary home
 # (AGENTS.md, skills/, hooks/, hooks.json, config.toml; prompts/ for older
@@ -29,6 +33,8 @@
 #   which                   print the active account name + its CODEX_HOME
 #   path handoff [--cwd D]  this cwd's pending-handoff file (what the SessionStart hook reads)
 #   remove <name> [--yes]   delete an account (never removes primary)
+#   rename primary <label>  give the primary account a display name
+#                           (rename <label> primary clears it)
 set -u
 
 HOME_DIR="${HOME:?codex-swap: \$HOME is not set}"
@@ -36,6 +42,7 @@ PRIMARY_HOME="$HOME_DIR/.codex"
 ACCOUNTS_ROOT="$HOME_DIR/.codex-accounts"
 ACTIVE_FILE="$ACCOUNTS_ROOT/.active"
 PRIMARY_LABEL="primary"
+LABEL_FILE="$ACCOUNTS_ROOT/.primary-name"
 
 # Shared across every account (symlinked from the primary home by `add`).
 SHARED_ITEMS="AGENTS.md skills hooks hooks.json config.toml prompts"
@@ -51,9 +58,12 @@ usage: codex-swap <subcommand> [args]
   which                   print the active account name and its CODEX_HOME
   path handoff [--cwd D]  print the pending-handoff file for cwd D (default: \$PWD)
   remove <name> [--yes]   delete an account's directory (never removes primary)
+  rename primary <label>  give the primary account a display name you can type
+                          instead of "primary" (rename <label> primary clears it)
 
 "primary" always refers to the default $HOME/.codex and is never created,
 listed as a file, or removable — it's the account you get with no marker set.
+Its display name (rename) is only a name: ~/.codex itself never moves.
 EOF
   exit 2
 }
@@ -74,6 +84,41 @@ home_for() {
   else
     printf '%s\n' "$ACCOUNTS_ROOT/$1"
   fi
+}
+
+# primary_display — the primary account's display name: the label file when it
+# holds a usable name (valid charset, not "primary", not an account folder), else
+# "primary".
+primary_display() {
+  local l=""
+  [ -f "$LABEL_FILE" ] && l="$(head -n 1 "$LABEL_FILE" 2>/dev/null | LC_ALL=C sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' 2>/dev/null)"
+  if label_ok "$l" && [ ! -e "$ACCOUNTS_ROOT/$l" ] && [ ! -L "$ACCOUNTS_ROOT/$l" ]; then
+    printf '%s\n' "$l"
+  else
+    printf '%s\n' "$PRIMARY_LABEL"
+  fi
+}
+
+# label_ok <s> — usable as the primary's display name: valid charset, not
+# "primary", no leading "-", and not a subcommand (so `codex-swap <label>` works).
+label_ok() {
+  case "$1" in
+    ''|-*|"$PRIMARY_LABEL"|add|list|use|which|path|remove|rename|help) return 1 ;;
+  esac
+  LC_ALL=C charset_ok "$1"
+}
+
+# lower <s> — s in lower case (macOS folders are case-insensitive by default).
+lower() { printf '%s\n' "$1" | tr '[:upper:]' '[:lower:]'; }
+
+# resolve_name <input> — "primary" for the primary's display name, else the input.
+resolve_name() {
+  if [ "$1" = "$(primary_display)" ]; then printf '%s\n' "$PRIMARY_LABEL"; else printf '%s\n' "$1"; fi
+}
+
+# display_name <name> — what to show for an account name.
+display_name() {
+  if [ "$1" = "$PRIMARY_LABEL" ]; then primary_display; else printf '%s\n' "$1"; fi
 }
 
 # marker_name — the raw active-account marker ("" when unset).
@@ -152,6 +197,10 @@ cmd_add() {
   [ -n "$name" ] || { echo "usage: codex-swap add <name>" >&2; exit 2; }
   charset_ok "$name" || die "invalid name '$name' — use letters, digits, - and _ only"
   [ "$name" != "$PRIMARY_LABEL" ] || die "'$PRIMARY_LABEL' is reserved for \$CODEX_HOME ($PRIMARY_HOME) — pick another name"
+  if [ "$(resolve_name "$name")" = "$PRIMARY_LABEL" ] \
+     || { [ "$(primary_display)" != "$PRIMARY_LABEL" ] && [ "$(lower "$name")" = "$(lower "$(primary_display)")" ]; }; then
+    die "'$name' is the primary account's name ($PRIMARY_HOME) — pick another name"
+  fi
 
   [ -d "$PRIMARY_HOME" ] || echo "codex-swap: warning: primary CODEX_HOME ($PRIMARY_HOME) does not exist yet — shared items will be skipped" >&2
 
@@ -236,8 +285,8 @@ cmd_list() {
       login=false
       [ -f "$ch/auth.json" ] && login=true
       [ "$first" -eq 1 ] || printf ','
-      printf '{"name":%s,"codexHome":%s,"active":%s,"loggedIn":%s}' \
-        "$(json_str "$n")" "$(json_str "$ch")" "$([ "$n" = "$active" ] && echo true || echo false)" "$login"
+      printf '{"name":%s,"label":%s,"codexHome":%s,"active":%s,"loggedIn":%s}' \
+        "$(json_str "$n")" "$(json_str "$(display_name "$n")")" "$(json_str "$ch")" "$([ "$n" = "$active" ] && echo true || echo false)" "$login"
       first=0
     done <<EOF
 $(all_account_names)
@@ -252,7 +301,7 @@ EOF
     ch="$(home_for "$n")"
     mark=" "
     [ "$n" = "$active" ] && mark="*"
-    printf '%-2s %-20s %s\n' "$mark" "$n" "$(auth_status "$ch")"
+    printf '%-2s %-20s %s\n' "$mark" "$(display_name "$n")" "$(auth_status "$ch")"
     printf '   %-20s %s\n' "" "$ch"
   done <<EOF
 $(all_account_names)
@@ -265,6 +314,7 @@ EOF
 cmd_use() {
   local name="${1:-}"
   [ -n "$name" ] || { echo "usage: codex-swap use <name|primary>" >&2; exit 2; }
+  name="$(resolve_name "$name")"
   if [ "$name" != "$PRIMARY_LABEL" ]; then
     charset_ok "$name" || die "invalid name '$name'"
     [ -d "$ACCOUNTS_ROOT/$name" ] || die "no such account '$name' (see: codex-swap list)"
@@ -273,7 +323,7 @@ cmd_use() {
   mkdir -p "$ACCOUNTS_ROOT" || die "could not create $ACCOUNTS_ROOT"
   local tmp="$ACTIVE_FILE.tmp.$$"
   if printf '%s\n' "$name" >"$tmp" 2>/dev/null && mv "$tmp" "$ACTIVE_FILE" 2>/dev/null; then
-    echo "Active account set to '$name' ($(home_for "$name"))."
+    echo "Active account set to '$(display_name "$name")' ($(home_for "$name"))."
     echo "Cold switch: any ALREADY-RUNNING codex session keeps its old account until"
     echo "restarted. Open a new terminal/tab (or: exec zsh) and start a fresh 'codex'."
     exit 0
@@ -309,9 +359,9 @@ cmd_which() {
   m="$(marker_name)"
   ch="$(home_for "$n")"
   if [ -n "$m" ] && [ "$m" != "$n" ]; then
-    echo "codex-swap: marker names '$m', which no longer exists — using '$PRIMARY_LABEL' (codex-swap use primary clears it)" >&2
+    echo "codex-swap: marker names '$m', which no longer exists — using '$(display_name "$PRIMARY_LABEL")' (codex-swap use primary clears it)" >&2
   fi
-  echo "$n"
+  display_name "$n"
   echo "  CODEX_HOME: $ch"
   echo "  $(auth_status "$ch")"
   exit 0
@@ -326,7 +376,7 @@ cmd_remove() {
     shift
   done
 
-  [ "$name" != "$PRIMARY_LABEL" ] || die "refusing to remove '$PRIMARY_LABEL' (\$CODEX_HOME, $PRIMARY_HOME)"
+  [ "$(resolve_name "$name")" != "$PRIMARY_LABEL" ] || die "refusing to remove the primary account '$name' (\$CODEX_HOME, $PRIMARY_HOME)"
   charset_ok "$name" || die "invalid name '$name'"
   acc_dir="$ACCOUNTS_ROOT/$name"
   [ -d "$acc_dir" ] || die "no such account '$name' (see: codex-swap list)"
@@ -352,10 +402,36 @@ cmd_remove() {
 
   if [ "$(marker_name)" = "$name" ]; then
     rm -f "$ACTIVE_FILE" 2>/dev/null
-    echo "It was the active account — active account reset to '$PRIMARY_LABEL'."
+    echo "It was the active account — active account reset to '$(display_name "$PRIMARY_LABEL")'."
     echo "Cold switch: restart running codex sessions to adopt this."
   fi
   exit 0
+}
+
+# cmd_rename <old> <new> — only the primary account has a changeable name (other
+# accounts' names are their folder names, which hook trust and history key on).
+# The name is display-only: ~/.codex, the marker and list --json's .name stay "primary".
+cmd_rename() {
+  local old="${1:-}" new="${2:-}" tmp
+  [ -n "$old" ] && [ -n "$new" ] && [ $# -eq 2 ] || { echo "usage: codex-swap rename primary <label>   (rename <label> primary clears it)" >&2; exit 2; }
+  [ "$(resolve_name "$old")" = "$PRIMARY_LABEL" ] \
+    || die "only the primary account ($PRIMARY_HOME, now '$(primary_display)') can be renamed — '$old' is not it (other accounts are named by their folder)"
+  if [ "$new" = "$PRIMARY_LABEL" ]; then
+    rm -f "$LABEL_FILE" 2>/dev/null || die "could not remove $LABEL_FILE"
+    echo "The primary account is called '$PRIMARY_LABEL' again ($PRIMARY_HOME)."
+    exit 0
+  fi
+  label_ok "$new" || die "invalid name '$new' — use letters, digits, - and _ only (not starting with -, not a codex-swap command)"
+  [ ! -e "$ACCOUNTS_ROOT/$new" ] && [ ! -L "$ACCOUNTS_ROOT/$new" ] || die "'$new' is already an account (see: codex-swap list) — pick another name"
+  mkdir -p "$ACCOUNTS_ROOT" || die "could not create $ACCOUNTS_ROOT"
+  tmp="$LABEL_FILE.tmp.$$"
+  if printf '%s\n' "$new" >"$tmp" 2>/dev/null && mv "$tmp" "$LABEL_FILE" 2>/dev/null; then
+    echo "The primary account ($PRIMARY_HOME) is now called '$new'."
+    echo "Use it with: codex-swap use $new   ('primary' keeps working too; nothing moved)."
+    exit 0
+  fi
+  rm -f "$tmp" 2>/dev/null
+  die "failed to write $LABEL_FILE"
 }
 
 main() {
@@ -368,10 +444,11 @@ main() {
     which)  cmd_which "$@" ;;
     path)   cmd_path "$@" ;;
     remove) cmd_remove "$@" ;;
+    rename) cmd_rename "$@" ;;
     -h|--help|help|"") usage ;;
     *)
       # Bare account name convenience: `codex-swap work` == `codex-swap use work`.
-      if [ -d "$ACCOUNTS_ROOT/$sub" ]; then
+      if [ -d "$ACCOUNTS_ROOT/$sub" ] || [ "$(resolve_name "$sub")" = "$PRIMARY_LABEL" ]; then
         cmd_use "$sub"
       else
         echo "codex-swap: unknown subcommand or account '$sub'" >&2; usage

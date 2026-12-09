@@ -52,7 +52,67 @@ mv "$HOME/work-moved" "$HOME/.codex-accounts/work"
 "$CS" path handoff --cwd >/dev/null 2>&1; assert_eq "$?" "1" "path handoff rejects --cwd without a value"
 assert_eq "$("$CS" path handoff --cwd=/tmp/y | sed 's|.*-||')" "$(printf '%s' /tmp/y | /usr/bin/shasum -a 256 | cut -c1-12).md" "--cwd=D form works"
 
+# Primary label (0.3.3): a display name for ~/.codex. The marker, the folders and
+# list --json's .name stay "primary", so the codex() wrapper and overclaude are unchanged.
+rmdir "$HOME/.codex-accounts/primary"
+"$CS" rename primary work >/dev/null 2>&1; assert_eq "$?" "1" "label: refuses a name an account folder already uses"
+"$CS" rename primary 'bad name' >/dev/null 2>&1; assert_eq "$?" "1" "label: refuses an invalid name"
+"$CS" rename work other >/dev/null 2>&1; assert_eq "$?" "1" "label: only the primary account can be renamed"
+assert_contains "$("$CS" rename work other 2>&1)" "only the primary" "label: and says why"
+out="$("$CS" rename primary team-main 2>&1)"; assert_eq "$?" "0" "label: rename primary <label> succeeds"
+assert_contains "$out" "team-main" "label: rename confirms the new name"
+assert_eq "$("$CS" list | grep -c ' team-main ')" "1" "label: list shows the label"
+assert_eq "$("$CS" list | grep -c ' primary ')" "0" "label: list no longer shows 'primary'"
+j="$("$CS" list --json)"
+assert_eq "$(printf '%s' "$j" | jq -r '.[0].name')" "primary" "label: list --json keeps name=primary"
+assert_eq "$(printf '%s' "$j" | jq -r '.[0].label')" "team-main" "label: list --json adds .label"
+assert_eq "$(printf '%s' "$j" | jq -r '.[] | select(.name=="work") | .label')" "work" "label: other accounts' label = name"
+"$CS" use work >/dev/null
+out="$("$CS" use team-main 2>&1)"; assert_eq "$?" "0" "label: use <label> works"
+assert_eq "$(cat "$HOME/.codex-accounts/.active")" "primary" "label: use <label> writes 'primary' to the marker"
+assert_contains "$out" "team-main" "label: use names the label"
+assert_eq "$("$CS" which | head -n 1)" "team-main" "label: which shows the label"
+"$CS" use work >/dev/null; "$CS" team-main >/dev/null 2>&1
+assert_eq "$(cat "$HOME/.codex-accounts/.active")" "primary" "label: bare 'codex-swap <label>' switches"
+"$CS" use primary >/dev/null; assert_eq "$?" "0" "label: 'primary' still works as input"
+"$CS" add team-main >/dev/null 2>&1; assert_eq "$?" "1" "label: add <label> is refused"
+assert_eq "$([ -d "$HOME/.codex-accounts/team-main" ] && echo made || echo none)" "none" "label: and makes no folder"
+"$CS" remove team-main --yes >/dev/null 2>&1; assert_eq "$?" "1" "label: remove <label> is refused"
+"$CS" rename team-main team-two >/dev/null; assert_eq "$("$CS" which | head -n 1)" "team-two" "label: rename <label> <new> works"
+mkdir -p "$HOME/.codex-accounts/team-two"
+assert_eq "$("$CS" which | head -n 1)" "primary" "label: a label that collides with a later folder falls back to primary"
+assert_eq "$("$CS" list --json | jq -r '[.[] | select(.name=="team-two")] | length')" "1" "label: and the folder account is listed normally"
+rmdir "$HOME/.codex-accounts/team-two"
+printf 'bad name\n' > "$HOME/.codex-accounts/.primary-name"
+assert_eq "$("$CS" which | head -n 1)" "primary" "label: an invalid label file falls back to primary"
+"$CS" rename primary team-two >/dev/null
+"$CS" rename team-two primary >/dev/null; assert_eq "$?" "0" "label: rename <label> primary clears it"
+assert_eq "$([ -f "$HOME/.codex-accounts/.primary-name" ] && echo kept || echo gone)" "gone" "label: clearing removes the label file"
+assert_eq "$("$CS" which | head -n 1)" "primary" "label: back to primary after clearing"
+"$CS" rename primary team-two >/dev/null
+assert_eq "$("$CS" list --json | jq -r 'map(.name) | join(",")')" "primary,mine,old,work" "label: the label file is not listed as an account"
+dh() { PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$REPO/src" "$PY" -c 'from overcodex.doctor import homes; print(",".join(n for n, _ in homes()))'; }
+assert_eq "$(dh)" "team-two,mine,old,work" "label: overcodex doctor shows the label"
+printf 'work\n' > "$HOME/.codex-accounts/.primary-name"
+assert_eq "$(dh)" "primary,mine,old,work" "label: doctor falls back like codex-swap on a colliding label"
+"$CS" rename primary team-two >/dev/null
+# QA round: odd bytes, case-variant add, broken symlink, reserved names.
+printf '\377\376\n' > "$HOME/.codex-accounts/.primary-name"
+assert_eq "$("$CS" which 2>&1 | head -n 1)" "primary" "label: non-UTF-8 label file falls back quietly"
+assert_eq "$(dh 2>&1)" "primary,mine,old,work" "label: doctor survives a non-UTF-8 label file"
+"$CS" rename primary team-two >/dev/null
+"$CS" add Team-Two >/dev/null 2>&1; assert_eq "$?" "1" "label: add of a case-variant of the label is refused"
+ln -s /nonexistent "$HOME/.codex-accounts/ghost"
+"$CS" rename primary ghost >/dev/null 2>&1; assert_eq "$?" "1" "label: refuses a name a broken symlink uses"
+printf 'ghost\n' > "$HOME/.codex-accounts/.primary-name"
+assert_eq "$("$CS" which | head -n 1),$(dh | cut -d, -f1)" "primary,primary" "label: bash and doctor agree on a broken-symlink collision"
+rm "$HOME/.codex-accounts/ghost"
+"$CS" rename primary list >/dev/null 2>&1; assert_eq "$?" "1" "label: refuses a subcommand name"
+"$CS" rename primary -h >/dev/null 2>&1; assert_eq "$?" "1" "label: refuses a leading -"
+"$CS" rename primary team-two >/dev/null
+
 # remove resets the marker even though active_name already falls back.
+"$CS" use work >/dev/null
 "$CS" remove work --yes >/dev/null
 assert_eq "$([ -f "$HOME/.codex-accounts/.active" ] && echo kept || echo reset)" "reset" "remove of the active account clears the marker"
 

@@ -26,10 +26,24 @@ HOOK_EVENTS = {
 }
 
 
+def primary_display(root):
+    """The primary account's display name (codex-swap rename), same rules as codex-swap."""
+    try:
+        with open(os.path.join(root, ".primary-name"), encoding="utf-8", errors="replace") as f:
+            label = f.readline().strip()
+    except (OSError, ValueError):
+        return "primary"
+    reserved = {"primary", "add", "list", "use", "which", "path", "remove", "rename", "help"}
+    if label and label not in reserved and not label.startswith("-") \
+            and re.fullmatch(r"[A-Za-z0-9_-]+", label) and not os.path.lexists(os.path.join(root, label)):
+        return label
+    return "primary"
+
+
 def homes():
     home = os.path.expanduser("~")
-    res = [("primary", os.path.join(home, ".codex"))]
     root = os.path.join(home, ".codex-accounts")
+    res = [(primary_display(root), os.path.join(home, ".codex"))]
     if os.path.isdir(root):
         for n in sorted(os.listdir(root)):
             if re.match(r"^[A-Za-z0-9_-]+$", n) and n != "primary" and os.path.isdir(os.path.join(root, n)):

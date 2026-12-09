@@ -28,6 +28,7 @@ codex-swap add work        # creates an isolated account home + links shared con
 codex-swap add personal    # then log in to each: CODEX_HOME=~/.codex-accounts/work codex login
 codex-swap use work        # cold switch: only writes the ~/.codex-accounts/.active marker
                            # (shorthand: codex-swap work) — then start a new codex
+codex-swap rename primary team-main   # optional: a name for ~/.codex to type instead of "primary"
 ```
 
 ### One manual step: trust the hooks (once per account)
@@ -125,6 +126,7 @@ The complete copy-paste versions are in [`overcodex-instructions.md`](overcodex-
 | `codex-swap list` | Show registered accounts, login state, and which is active |
 | `codex-swap list --json` | The same as JSON (`name`, `codexHome`, `active`, `loggedIn`) |
 | `codex-swap remove <name> [--yes]` | Delete an account's directory (never primary); resets the marker if it was active |
+| `codex-swap rename primary <label>` | Give the primary account (`~/.codex`) a display name you can type and see instead of `primary` (`list`, `which`, `use`, `overcodex doctor`); `primary` keeps working, nothing moves, the marker and `list --json`'s `name` stay `primary` (a new `label` field carries the name). `rename <label> primary` clears it. Other accounts are named by their folder and can't be renamed |
 | `codex-swap path handoff [--cwd D]` | Print this directory's pending-handoff file (also where overclaude's `/handoff codex` writes) |
 | `$handoff` | (in Codex) Package this session; auto-injected on the next launch in this directory |
 | `$handoff-status` | (in Codex) Show whether a package is pending here and how old it is |
@@ -211,7 +213,8 @@ A plain `git push` updates git installs only — **PyPI users get changes only v
 
 | Version | Date | Status | Highlights |
 |---|---|---|---|
-| **0.3.2** | 2026-10-28 | ✅ released | The four bundled roles move to the current models (scout `gpt-6-luna`, worker `gpt-6.1-terra`, reviewer and judge `gpt-6.1-sol`; efforts unchanged), and the effort and default-model notes match Codex 0.162's catalog |
+| **0.3.3** | 2026-12-09 | 🚧 in progress | `codex-swap rename primary <label>`: a display name for the primary account, accepted wherever `primary` is; `list --json` adds `label`; `overcodex doctor` shows it. No hook changes (no re-trust) |
+| 0.3.2 | 2026-10-28 | ✅ released | The four bundled roles move to the current models (scout `gpt-6-luna`, worker `gpt-6.1-terra`, reviewer and judge `gpt-6.1-sol`; efforts unchanged), and the effort and default-model notes match Codex 0.162's catalog |
 | 0.3.1 | 2026-10-09 | ✅ released | Same as 0.3.0, with the CI Python fix that let it reach PyPI |
 | 0.3.0 | 2026-10-09 | GitHub release only (CI blocked the PyPI publish) | Handoff flow ported to Codex 0.158 skills (`$handoff`, `$handoff-status`, `$handoff-cancel`, `$handoff-claude`, `$ultracode`); `codex-swap path handoff`; hook-trust guidance + `overcodex doctor`; config.toml edits validated and Codex-written tables preserved (no more data loss on uninstall/upgrade; user hooks, role overrides, file modes, CRLF and damaged markers handled safely); hooks block refreshes on upgrade; `additionalContextLimit` + `matcher = "startup"` for SessionStart; `codex()` wrapper no longer exports `CODEX_HOME`; release gate + CI; `sync.sh --dry-run` no longer writes |
 | 0.2.0 | 2026-07-23 | released | Portable UltraCode orchestration (four routed agent roles, OpenClaw skill), native footer defaults |
